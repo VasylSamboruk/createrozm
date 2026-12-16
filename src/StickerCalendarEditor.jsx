@@ -14,11 +14,47 @@ const makePage = async (file, kind) => {
   const src = URL.createObjectURL(file);
   try {
     const image = await loadImage(src);
-    return { id: crypto.randomUUID(), name: file.name, kind, src, sourceSrc: src, width: image.width, height: image.height };
+    return {
+      id: crypto.randomUUID(),
+      name: file.name,
+      kind,
+      src,
+      sourceSrc: src,
+      format: file.type === 'image/png' ? 'PNG' : 'JPEG',
+      width: image.width,
+      height: image.height
+    };
   } catch (error) {
     URL.revokeObjectURL(src);
     throw error;
   }
+};
+
+const drawContainedImage = (doc, image, format, area) => {
+  const imageRatio = image.width / image.height;
+  const width = Math.min(area.width, area.height * imageRatio);
+  const height = width / imageRatio;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Не вдалося підготувати зображення для PDF.');
+  const mimeType = format === 'PNG' ? 'image/png' : 'image/jpeg';
+  if (mimeType === 'image/jpeg') {
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  doc.addImage(
+    canvas.toDataURL(mimeType, 0.95),
+    format,
+    area.x + (area.width - width) / 2,
+    area.y + (area.height - height) / 2,
+    width,
+    height,
+    undefined,
+    'MEDIUM'
+  );
 };
 
 export default function StickerCalendarEditor({ onBack, initialPages, onInitialPagesLoaded }) {
@@ -26,15 +62,25 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
   const [pages, setPages] = useState([]);
   const [editingSheet, setEditingSheet] = useState(null);
   const [rotated, setRotated] = useState(true);
+  const [paperSize, setPaperSize] = useState('a4');
+  const [orientation, setOrientation] = useState('portrait');
+  const shortEdge = paperSize === 'a4' ? 210 : 148;
+  const longEdge = paperSize === 'a4' ? 297 : 210;
+  const pageWidth = orientation === 'portrait' ? shortEdge : longEdge;
+  const pageHeight = orientation === 'portrait' ? longEdge : shortEdge;
+  const pageAspect = pageWidth / pageHeight;
   const pagesRef = useRef(pages);
+  const pairedCalendarLayout = paperSize === 'a4' && orientation === 'portrait';
   const previewSheets = [];
   for (let index = 0; index < pages.length; index += 1) {
     const page = pages[index];
-    if (page.kind === 'calendar' && pages[index + 1]?.kind === 'calendar') {
+    if (page.kind === 'calendar' && pairedCalendarLayout && pages[index + 1]?.kind === 'calendar') {
       previewSheets.push({ kind: 'calendar', pages: [page, pages[index + 1]] });
       index += 1;
-    } else if (page.kind === 'calendar') {
+    } else if (page.kind === 'calendar' && pairedCalendarLayout) {
       previewSheets.push({ kind: 'calendar', pages: [page, page] });
+    } else if (page.kind === 'calendar') {
+      previewSheets.push({ kind: 'calendar-one', pages: [page] });
     } else if (page.kind === 'calendar-sheet') {
       previewSheets.push({ kind: 'calendar-sheet', pages: [page] });
     } else {
@@ -53,9 +99,18 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
   useEffect(() => {
     if (!initialPages?.length) return undefined;
     let cancelled = false;
-    Promise.all(initialPages.map(async ({ kind, name, src }) => {
+    Promise.all(initialPages.map(async ({ kind, name, src, format }) => {
       const image = await loadImage(src);
-      return { id: crypto.randomUUID(), name, kind, src, sourceSrc: src, width: image.width, height: image.height };
+      return {
+        id: crypto.randomUUID(),
+        name,
+        kind,
+        src,
+        sourceSrc: src,
+        format: format || (src.startsWith('data:image/png') ? 'PNG' : 'JPEG'),
+        width: image.width,
+        height: image.height
+      };
     }))
       .then((added) => {
         if (cancelled) return;
@@ -103,12 +158,13 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
           kind: 'calendar-sheet',
           src,
           sourceSrc: src,
+          format: 'JPEG',
           sheetSrc: true
         };
         return [...current.slice(0, firstIndex), updated, ...current.slice(firstIndex + 2)];
       }
       return current.map((page) => page.id === editingSheet.pages[0].id
-        ? { ...page, src, sourceSrc: src }
+        ? { ...page, src, sourceSrc: src, format: 'JPEG' }
         : page);
     });
     setEditingSheet(null);
@@ -119,33 +175,44 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
       alert('Спочатку додайте макети.');
       return;
     }
-    const fileName = prompt('Введіть назву PDF:', 'Kalendaryky-ta-Nakleyky-A4');
+    const fileName = prompt('Введіть назву PDF:', `Kalendaryky-ta-Nakleyky-${paperSize.toUpperCase()}`);
     if (!fileName) return;
 
     try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+      const doc = new jsPDF({ orientation, unit: 'mm', format: paperSize, compress: true });
       let isFirstPage = true;
+      const addNewPage = () => doc.addPage(paperSize, orientation);
       for (let index = 0; index < pages.length; index += 1) {
-        if (!isFirstPage) doc.addPage('a4', 'portrait');
+        if (!isFirstPage) addNewPage();
         isFirstPage = false;
         if (pages[index].kind === 'calendar-sheet') {
           const image = await loadImage(pages[index].src);
-          doc.addImage(image, 'JPEG', 0, 0, 210, 297, undefined, 'MEDIUM');
+          drawContainedImage(doc, image, pages[index].format || 'JPEG', {
+            x: 0,
+            y: 0,
+            width: pageWidth,
+            height: pageHeight
+          });
         } else if (pages[index].kind === 'calendar') {
           const firstPage = pages[index];
-          const secondPage = pages[index + 1]?.kind === 'calendar' ? pages[index + 1] : firstPage;
+          const secondPage = pairedCalendarLayout && pages[index + 1]?.kind === 'calendar'
+            ? pages[index + 1]
+            : firstPage;
           if (secondPage !== firstPage) index += 1;
           const first = await loadImage(firstPage.src);
-          const second = await loadImage(secondPage.src);
-          const halfHeight = 148.5;
-          const draw = (image, y) => {
-            const ratio = image.width / image.height;
-            const width = Math.min(210, halfHeight * ratio);
-            const height = width / ratio;
-            doc.addImage(image, 'JPEG', (210 - width) / 2, y + (halfHeight - height) / 2, width, height, undefined, 'MEDIUM');
-          };
-          draw(first, 0);
-          draw(second, halfHeight);
+          const firstArea = pairedCalendarLayout
+            ? { x: 0, y: 0, width: pageWidth, height: pageHeight / 2 }
+            : { x: 0, y: 0, width: pageWidth, height: pageHeight };
+          drawContainedImage(doc, first, firstPage.format || 'JPEG', firstArea);
+          if (secondPage !== firstPage) {
+            const second = await loadImage(secondPage.src);
+            drawContainedImage(doc, second, secondPage.format || 'JPEG', {
+              x: 0,
+              y: pageHeight / 2,
+              width: pageWidth,
+              height: pageHeight / 2
+            });
+          }
         } else {
           const image = await loadImage(pages[index].src);
           if (rotated) {
@@ -157,12 +224,19 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
             context.translate(canvas.width, 0);
             context.rotate(Math.PI / 2);
             context.drawImage(image, 0, 0);
-            doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 210, 297, undefined, 'MEDIUM');
+            drawContainedImage(doc, canvas, 'JPEG', {
+              x: 0,
+              y: 0,
+              width: pageWidth,
+              height: pageHeight
+            });
           } else {
-            const ratio = image.width / image.height;
-            const width = Math.min(210, 297 * ratio);
-            const height = width / ratio;
-            doc.addImage(image, 'JPEG', (210 - width) / 2, (297 - height) / 2, width, height, undefined, 'MEDIUM');
+            drawContainedImage(doc, image, pages[index].format || 'JPEG', {
+              x: 0,
+              y: 0,
+              width: pageWidth,
+              height: pageHeight
+            });
           }
         }
       }
@@ -178,7 +252,7 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/40 bg-white/70 px-6 py-3 shadow-sm backdrop-blur-xl">
         <div>
           <h1 className="text-xl font-bold text-slate-800">Генератор наклейок і календариків</h1>
-          <p className="text-xs text-slate-500">Підготовка макетів до друку на A4</p>
+          <p className="text-xs text-slate-500">Налаштуйте A4 або A5, вертикальний чи горизонтальний формат</p>
         </div>
         <div className="flex gap-2">
           <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-md hover:bg-blue-700">
@@ -194,6 +268,33 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
 
       <div className="flex min-h-0 flex-1">
         <aside className="w-80 shrink-0 overflow-y-auto border-r border-slate-200 bg-white/70 p-5">
+          <h2 className="mb-3 text-sm font-semibold text-slate-700">Формат сторінки PDF</h2>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs font-medium text-slate-500">
+              Розмір
+              <select value={paperSize} onChange={(event) => setPaperSize(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm text-slate-700">
+                <option value="a4">A4</option>
+                <option value="a5">A5</option>
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-500">
+              Орієнтація
+              <select value={orientation} onChange={(event) => {
+                setOrientation(event.target.value);
+                setRotated(event.target.value === 'portrait');
+              }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm text-slate-700">
+                <option value="portrait">Вертикальна</option>
+                <option value="landscape">Горизонтальна</option>
+              </select>
+            </label>
+          </div>
+          <p className="mt-2 rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-700">
+            {mode === 'calendar'
+              ? pairedCalendarLayout
+                ? 'Два подарункові календарики розміщуються на одному аркуші A4.'
+                : 'Кожен календарик друкується на окремій сторінці вибраного формату.'
+              : `Наклейки друкуються на окремих сторінках ${paperSize.toUpperCase()} у вибраній орієнтації.`}
+          </p>
           <h2 className="mb-3 text-sm font-semibold text-slate-700">Тип макета</h2>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setMode('calendar')} className={`rounded-xl border p-3 text-left ${mode === 'calendar' ? 'border-blue-400 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600'}`}>
@@ -209,8 +310,10 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
           </div>
           <div className="mt-5 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
             {mode === 'calendar'
-              ? 'Кожен лист A4 буде вертикальним і ділитиметься навпіл. Два календарики розміщуються один над одним.'
-              : 'Наклейки друкуються на вертикальному A4. Горизонтальний макет можна автоматично повернути на 90°.'}
+              ? pairedCalendarLayout
+                ? 'Кожен аркуш A4 ділиться навпіл: два горизонтальні календарики один над одним.'
+                : 'Один календарик розміщується на цілій сторінці вибраного формату.'
+              : `Наклейки розміщуються на ${paperSize.toUpperCase()} у ${orientation === 'portrait' ? 'вертикальній' : 'горизонтальній'} орієнтації. Горизонтальний макет можна автоматично повернути.`}
           </div>
           {mode === 'sticker' && (
             <button type="button" onClick={() => setRotated((value) => !value)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-fuchsia-100 px-3 py-2 text-sm font-medium text-fuchsia-700 hover:bg-fuchsia-200">
@@ -226,8 +329,8 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
               <div key={sheet.pages[0].id} className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase ${sheet.kind === 'calendar' || sheet.kind === 'calendar-sheet' ? 'bg-blue-100 text-blue-700' : 'bg-fuchsia-100 text-fuchsia-700'}`}>
-                      {sheet.kind === 'calendar' || sheet.kind === 'calendar-sheet' ? 'Календарики' : 'Наклейка'}
+                    <span className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase ${sheet.kind !== 'sticker' ? 'bg-blue-100 text-blue-700' : 'bg-fuchsia-100 text-fuchsia-700'}`}>
+                      {sheet.kind !== 'sticker' ? 'Календарики' : 'Наклейка'}
                     </span>
                     <span className="truncate text-xs font-semibold text-slate-700">Аркуш {index + 1}</span>
                   </div>
@@ -256,7 +359,7 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
                 <h2 className="text-lg font-semibold text-slate-800">Перегляд готового PDF</h2>
                 <p className="text-sm text-slate-500">
                   {pages.length
-                    ? `${pages.length} макет(ів) → ${previewSheets.length} аркуш(ів) A4`
+                    ? `${pages.length} макет(ів) → ${previewSheets.length} аркуш(ів) ${paperSize.toUpperCase()} ${orientation === 'portrait' ? 'вертикально' : 'горизонтально'}`
                     : 'Додайте зображення для початку роботи'}
                 </p>
               </div>
@@ -272,22 +375,24 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
                   className="rounded-xl border bg-white p-3 text-left shadow-sm transition hover:border-blue-400 hover:shadow-md"
                   title="Натисніть, щоб редагувати весь аркуш"
                 >
-                  <div className="relative mx-auto aspect-[210/297] max-w-xs overflow-hidden rounded border border-slate-200 bg-slate-50">
+                  <div className="relative mx-auto w-full max-w-xs overflow-hidden rounded border border-slate-200 bg-slate-50" style={{ aspectRatio: pageAspect }}>
                     {sheet.kind === 'calendar' ? (
                       <>
                         <img src={page.src} alt={page.name} className="absolute inset-x-0 top-0 h-1/2 w-full object-contain" />
                         <img src={secondPage.src} alt="" className="absolute inset-x-0 bottom-0 h-1/2 w-full object-contain" />
                         <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-blue-400" />
                       </>
-                    ) : sheet.kind === 'calendar-sheet' ? (
-                      <img src={page.src} alt={page.name} className="h-full w-full object-fill" />
+                    ) : sheet.kind === 'calendar-sheet' || sheet.kind === 'calendar-one' ? (
+                      <img src={page.src} alt={page.name} className="absolute inset-0 h-full w-full object-contain" />
                     ) : (
                       <img
                         src={page.src}
                         alt={page.name}
-                        className="object-fill"
+                        className="object-contain"
                         style={rotated
-                          ? { position: 'absolute', left: 0, top: '14.65%', width: '100%', height: '70.7%', transform: 'rotate(90deg) scale(1.42)' }
+                          ? orientation === 'portrait' && paperSize === 'a4'
+                            ? { position: 'absolute', left: 0, top: '14.65%', width: '100%', height: '70.7%', transform: 'rotate(90deg) scale(1.42)' }
+                            : { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'rotate(90deg)' }
                           : { height: '100%', width: '100%' }}
                       />
                     )}
@@ -305,6 +410,8 @@ export default function StickerCalendarEditor({ onBack, initialPages, onInitialP
       {editingSheet && (
         <SheetEditor
           sheet={editingSheet}
+          paperSize={paperSize}
+          orientation={orientation}
           onClose={() => setEditingSheet(null)}
           onApply={applyEditedSheet}
         />

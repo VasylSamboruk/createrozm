@@ -5,7 +5,8 @@ import AiColoringEditor from './AiColoringEditor';
 import StickerCalendarEditor from './StickerCalendarEditor';
 import AiChatStudio from './AiChatStudio';
 import BusinessChat from './BusinessChat';
-import { CalendarDays, Layers, MessageCircle, MessagesSquare, Sparkles } from 'lucide-react';
+import CalendarWorkspace from './CalendarWorkspace';
+import { CalendarDays, CalendarPlus, Layers, Sparkles } from 'lucide-react';
 
 const telegramKey = new URLSearchParams(window.location.hash.slice(1)).get('telegram');
 if (telegramKey) window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -140,6 +141,14 @@ export default function App() {
       />
     );
   }
+  if (appMode === 'calendar-creator') {
+    return (
+      <CalendarWorkspace
+        onBack={() => setAppMode(null)}
+        onSendToSheets={handleSendToSheets}
+      />
+    );
+  }
   if (appMode === 'ai-personalization') {
     return (
       <AiChatStudio
@@ -155,29 +164,6 @@ export default function App() {
       <h1 className="text-3xl font-bold text-slate-800 mb-8">Оберіть робочий простір</h1>
       
       <div className="flex gap-6 flex-wrap justify-center">
-
-        <button
-          onClick={() => setAppMode('business-chat')}
-          className="flex w-64 cursor-pointer flex-col items-center gap-4 rounded-2xl border border-sky-200 bg-white/80 p-8 shadow-sm backdrop-blur-xl transition-all hover:-translate-y-1 hover:shadow-lg"
-        >
-          <div className="rounded-full bg-gradient-to-br from-sky-100 to-indigo-100 p-4 text-sky-700">
-            <MessagesSquare size={40} />
-          </div>
-          <h2 className="text-xl font-semibold text-slate-700">Бізнес-чат</h2>
-          <p className="text-center text-sm text-slate-500">Перегляд чатів Facebook та Instagram і передавання фото в AI-розмальовки.</p>
-        </button>
-
-        <button
-          onClick={() => setAppMode('ai-personalization')}
-          className="flex w-64 cursor-pointer flex-col items-center gap-4 rounded-2xl border border-fuchsia-200 bg-white/80 p-8 shadow-sm backdrop-blur-xl transition-all hover:-translate-y-1 hover:shadow-lg"
-        >
-          <div className="rounded-full bg-gradient-to-br from-fuchsia-100 to-violet-100 p-4 text-fuchsia-600">
-            <MessageCircle size={40} />
-          </div>
-          <h2 className="text-xl font-semibold text-slate-700">AI-дизайнер (чат)</h2>
-          <p className="text-center text-sm text-slate-500">Чат з AI: кидайте приклади, просіть ідеї й готові зображення для обкладинок, календариків і наклейок.</p>
-        </button>
-        
         <button 
           onClick={() => setAppMode('ai-coloring')}
           className="flex flex-col items-center gap-4 bg-white/70 backdrop-blur-xl border border-white/40 p-8 rounded-2xl shadow-sm hover:shadow-md transition-all hover:-translate-y-1 w-64 cursor-pointer"
@@ -198,6 +184,17 @@ export default function App() {
           </div>
           <h2 className="text-xl font-semibold text-slate-700">PDF Редактор</h2>
           <p className="text-sm text-slate-500 text-center">Підготовка фото A4, перегляд журналу та експорт PDF.</p>
+        </button>
+
+        <button
+          onClick={() => setAppMode('calendar-creator')}
+          className="flex w-64 cursor-pointer flex-col items-center gap-4 rounded-2xl border border-blue-200 bg-white/80 p-8 shadow-sm backdrop-blur-xl transition-all hover:-translate-y-1 hover:shadow-md"
+        >
+          <div className="rounded-full bg-blue-100 p-4 text-blue-600">
+            <CalendarPlus size={40} />
+          </div>
+          <h2 className="text-xl font-semibold text-slate-700">Створення календариків</h2>
+          <p className="text-center text-sm text-slate-500">Подарункові шаблони або календар-розмальовка на 12 місяців.</p>
         </button>
 
         <button

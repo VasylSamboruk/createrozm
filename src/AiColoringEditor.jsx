@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
+import { coloringApiBaseUrl, generateColoringImage } from './utils/generateColoringImage';
 import {
   ArrowLeft,
   FileUp,
@@ -18,8 +19,6 @@ import {
   DollarSign,
   ExternalLink
 } from 'lucide-react';
-
-const apiBaseUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '') || '';
 
 const coloringOptions = [
   {
@@ -89,7 +88,7 @@ export default function AiColoringEditor({ onBack, onSendToPdf, initialFiles = [
     setIsLoadingUsage(true);
     setUsageError('');
     try {
-      const response = await fetch(`${apiBaseUrl}/api/coloring/usage`);
+      const response = await fetch(`${coloringApiBaseUrl}/api/coloring/usage`);
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         throw new Error(
@@ -233,69 +232,17 @@ export default function AiColoringEditor({ onBack, onSendToPdf, initialFiles = [
   // ============================================================
 
   const generateColoring = async (item) => {
-    if (!item?.file) {
-      throw new Error('Оригінальне фото не знайдено');
-    }
-
-    const formData = new FormData();
-
-    // Саме оригінальне фото передається на backend
-    formData.append('image', item.file);
-
-    formData.append('prompt', item.settings?.prompt || '');
-
-    formData.append(
-      'lineWidth',
-      item.settings?.thinLines ? 'thin' : 'medium'
-    );
-
-    formData.append(
-      'style',
-      item.settings?.style || 'children'
-    );
-
-    formData.append(
-      'faceBoost',
-      item.settings?.faceBoost ? '1' : '0'
-    );
     const selectedOptionPrompts = coloringOptions
       .filter((option) => item.settings?.[option.key])
       .map((option) => option.prompt);
-    formData.append('options', JSON.stringify(selectedOptionPrompts));
-
-    const response = await fetch(`${apiBaseUrl}/api/coloring`, {
-      method: 'POST',
-      body: formData
+    return generateColoringImage({
+      file: item?.file,
+      prompt: item.settings?.prompt || '',
+      lineWidth: item.settings?.thinLines ? 'thin' : 'medium',
+      style: item.settings?.style || 'children',
+      faceBoost: item.settings?.faceBoost || false,
+      options: selectedOptionPrompts
     });
-
-    let data;
-
-    try {
-      data = await response.json();
-    } catch {
-      throw new Error(
-        `Сервер повернув некоректну відповідь (${response.status})`
-      );
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        data?.error ||
-        data?.message ||
-        `Помилка сервера: ${response.status}`
-      );
-    }
-
-    if (!data?.image) {
-      throw new Error('AI не повернув готове зображення');
-    }
-
-    return {
-      image: data.image,
-      tokenUsage: data.tokenUsage,
-      quality: data.quality,
-      elapsedSeconds: data.elapsedSeconds
-    };
   };
 
   // ============================================================

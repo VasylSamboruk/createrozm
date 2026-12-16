@@ -421,12 +421,31 @@ Create a beautiful, polished, professional coloring-book illustration based on t
 ${faceBlock}`;
 }
 
+function buildCalendarColoringPrompt({ lineWidth = "medium", faceBoost = false } = {}) {
+  const faceInstructions = faceBoost
+    ? "Pay special attention to faithfully preserving each person's face, expression, age and hairstyle."
+    : "";
+  return `
+EDIT THE PROVIDED PHOTOGRAPH INTO CLEAN BLACK-AND-WHITE COLORING-BOOK LINE ART.
+
+Use the uploaded photograph as the exact reference. Preserve every person, their identity, face, age, pose, body proportions, clothing and the important objects and background from the photo. Do not replace people or invent a new scene.
+
+Keep the complete original photo composition inside the image. Do not crop, zoom in, or cut off any person or important object. Fill the image naturally with the original scene and keep white margins small.
+
+Use only clear black outlines on a pure white background, with ${lineWidth === "thin" ? "thin delicate" : "clean medium-weight"} lines and simple closed shapes suitable for coloring. No color, gray shading, gradients, text, lettering, dates, calendars, page borders, frames, or extra objects.
+
+${faceInstructions}
+`.trim();
+}
+
 // ============================================================
 // IMAGE EDIT
 // ============================================================
 
 app.post("/api/coloring", upload.single("image"), async (req, res) => {
   const requestStarted = Date.now();
+  const calendarMode = req.body?.calendarMode === "1";
+  const outputSize = calendarMode ? "1536x1024" : OUTPUT_SIZE;
 
   try {
     console.log("");
@@ -487,7 +506,7 @@ app.post("/api/coloring", upload.single("image"), async (req, res) => {
 
     console.log(`📉 Новий розмір: ${(resizedBuffer.length / 1024 / 1024).toFixed(2)} MB`);
     console.log(`🧠 Model: ${OPENAI_IMAGE_MODEL}`);
-    console.log(`📄 Output: ${OUTPUT_SIZE}`);
+    console.log(`📄 Output: ${outputSize}`);
 
     // --------------------------------------------------------
     // Налаштування з frontend
@@ -496,11 +515,9 @@ app.post("/api/coloring", upload.single("image"), async (req, res) => {
     const lineWidth = req.body?.lineWidth || "medium";
     const style = req.body?.style || "children";
 
-    const basePrompt = buildColoringPrompt({
-      lineWidth,
-      style,
-      faceBoost,
-    });
+    const basePrompt = calendarMode
+      ? buildCalendarColoringPrompt({ lineWidth, faceBoost })
+      : buildColoringPrompt({ lineWidth, style, faceBoost });
     const customPrompt = typeof req.body?.prompt === "string"
       ? req.body.prompt.trim().slice(0, 2000)
       : "";
@@ -543,8 +560,7 @@ app.post("/api/coloring", upload.single("image"), async (req, res) => {
 
     formData.append("prompt", completePrompt);
 
-    // A4 portrait
-    formData.append("size", OUTPUT_SIZE);
+    formData.append("size", outputSize);
 
     // 🔥 ГОЛОВНА ЕКОНОМІЯ: Змінено з "high" на "low"
     formData.append("quality", faceBoost ? "medium" : "low");
@@ -640,7 +656,7 @@ app.post("/api/coloring", upload.single("image"), async (req, res) => {
       success: true,
       image: imageDataUrl,
       model: OPENAI_IMAGE_MODEL,
-      size: OUTPUT_SIZE,
+      size: outputSize,
       format: "png",
       quality: faceBoost ? "medium" : "low",
       tokenUsage: openaiData.usage
